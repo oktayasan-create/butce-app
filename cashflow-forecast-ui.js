@@ -2,7 +2,7 @@
  * Read-only finance forecast presentation. Does not write to Firestore.
  * The month-end cash model is the sole source of financial numbers.
  */
-import {computeCashPositionTable} from "./cashflow-model.js?v=17";
+import {computeCashPositionTable} from "./cashflow-model.js?v=21";
 
 export function createCashflowForecastUI({money,monthLabel}){
   const metricDefs=[
@@ -14,8 +14,8 @@ export function createCashflowForecastUI({money,monthLabel}){
     {key:"closingCardDebt",label:"Ödenmemiş kart borcu",color:"#e35f78"},
     {key:"cardPayments",label:"Kart ödemesi (plan)",color:"#248de4"},
     {key:"overdraftRepaid",label:"Ek Hesap geri ödemesi",color:"#db9137"},
-    {key:"statementTotal",label:"Kart borcu",color:"#17aab3"},
-    {key:"minimum",label:"Kart asgarisi",color:"#8b99af"},
+    {key:"statementTotal",label:"Sonraki vade kart borcu",color:"#17aab3"},
+    {key:"minimum",label:"Sonraki vade kart asgarisi",color:"#8b99af"},
     {key:"cashExpenses",label:"Nakit gider",color:"#cd6fa8"},
     {key:"loans",label:"Krediler",color:"#7a8b3a"}
   ];
@@ -49,7 +49,7 @@ export function createCashflowForecastUI({money,monthLabel}){
     return '<div class="cf-forecast-scroll cf-forecast-desktop" role="region" tabindex="0" aria-label="12 aylık detaylı nakit tablosu, yatay kaydırılabilir">'+
       '<p class="cf-muted" style="margin:8px 0">Bilgi: sütun değerlerine çift tıklayarak verinin geldiği sayfaya gidebilirsin.</p>'+
       '<table class="cf-table cf-compact-forecast"><thead><tr>'+
-      '<th>Ay</th><th>Gelir</th><th>Krediler</th>'+
+      '<th>Gelir / harcama ayı</th><th>Gelir</th><th>Krediler</th>'+
       '<th>Faizli devreden kart borcu</th><th>Ay içi kart harcaması</th>'+
       '<th>Gelecek taksitler</th><th>Kart ödeme hedefi</th><th>Gelecek ay asgari</th>'+
       '<th>Planlanan kart ödemesi</th><th>Ödenmeden kalan kart</th><th>Nakit gider</th>'+
@@ -60,7 +60,7 @@ export function createCashflowForecastUI({money,monthLabel}){
         const paidMonth=period(r.dueMonth);
         const verified=r.card.hasVerified?" · Banka ekstresi":"";
         return '<tr data-forecast-month="'+r.month+'" class="'+(r.closingOverdraft>0?"cf-overdraft-month":r.closingSavings>0?"cf-savings-month":"")+'">'+
-          '<td><strong>'+period(r.month)+'</strong><small>Kart ödeme hedefi</small></td>'+
+          '<td><strong>'+period(r.month)+'</strong><small>Kart vadesi: '+paidMonth+'</small></td>'+
           '<td>'+money(r.income)+'</td><td>'+money(r.loans)+'</td>'+
           '<td>'+money(r.card.carryover)+'</td>'+
           '<td>'+money(r.card.purchases)+'</td>'+
@@ -90,7 +90,7 @@ export function createCashflowForecastUI({money,monthLabel}){
           ["Faizli devreden kart borcu",money(card.carryover)],
           ["Ay içi kart harcaması",money(card.purchases)],
           ["Gelecek taksitler",money(card.installments)],
-          ["Bu ay kart ödeme hedefi",money(card.statementTotal)],
+          ["Sonraki vade kart ödeme hedefi",money(card.statementTotal)],
           ["Gelecek ay asgari",money(r.minimum)],
           ["Planlanan kart ödemesi",money(r.cardPayments)],
           ["Ödenmeden kalan kart",money(r.closingCardDebt)],
@@ -104,7 +104,7 @@ export function createCashflowForecastUI({money,monthLabel}){
         ];
         return '<details class="cf-mobile-month"><summary>'+
           '<span class="cf-month-headline"><strong>'+period(r.month)+'</strong>'+
-          '<span class="cf-muted">Kart borç planı · Asgari + ek ödeme</span></span>'+
+          '<span class="cf-muted">Gelir/harcama dönemi · Kart vadesi: '+period(r.dueMonth)+'</span></span>'+
           '<span class="cf-month-delta-card"><span>Aylık net</span>'+
           '<strong class="'+colorClass(r.monthlyNet)+'">'+signed(r.monthlyNet)+'</strong>'+
           '<span>Toplam birikim: '+money(r.closingSavings)+'</span></span>'+
@@ -116,6 +116,78 @@ export function createCashflowForecastUI({money,monthLabel}){
             r.month)).join('')+
           '</div></details>';
       }).join('')+'</div>';
+  }
+
+
+  // Only compare a bank statement to the SAME card and SAME payment month.
+  // The full forecast target may also include cards with no uploaded bank bill.
+  // This is strictly read-only: never turn archived transactions into expenses.
+  function statementReconciliation(overview,plan){
+    if(!overview||overview.loading||overview.error||
+      !Array.isArray(overview.statements)||!overview.statements.length)return "";
+    const escape=value=>String(value??"").replace(/[&<>"']/g,ch=>
+      ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+    const round=value=>Math.round((Number(value)+Number.EPSILON)*100)/100;
+    const byDue=new Map(data.map(r=>[r.dueMonth,r]));
+    const grouped=new Map();
+    for(const st of overview.statements){
+      const key=st.dueMonth||"undated";
+      if(!grouped.has(key))grouped.set(key,[]);
+      grouped.get(key).push(st);
+    }
+    const snapshotBySource=new Map((plan.statementSnapshots||[])
+      .filter(s=>s.sourceStatementId).map(s=>[s.sourceStatementId,s]));
+    const lines=[...grouped].sort(([a],[b])=>b.localeCompare(a)).map(([dueMonth,items])=>{
+      const row=byDue.get(dueMonth);
+      const bankTotal=round(items.reduce((sum,st)=>sum+numeric(st.balance),0));
+      const matched=items.map(st=>{
+        const snapshot=snapshotBySource.get(st.id);
+        const linked=!!row&&snapshot?.dueMonth===dueMonth;
+        const card=linked?row.card.cards.find(c=>c.id===snapshot.cardId&&c.verified):null;
+        return {st,card};
+      });
+      const ready=matched.filter(m=>m.card);
+      const pending=matched.length-ready.length;
+      const linkedBank=round(ready.reduce((sum,m)=>sum+numeric(m.st.balance),0));
+      const linkedModel=round(ready.reduce((sum,m)=>sum+numeric(m.card.statementTotal),0));
+      const delta=round(linkedModel-linkedBank);
+      const forecastTotal=row?round(row.card.statementTotal):null;
+      const outside=!row;
+      const status=outside?"Plan aralığı dışında":
+        pending?pending+" ekstre henüz eşleşmedi":
+        Math.abs(delta)>0.01?"Eşleşen kartlarda "+signed(delta)+" fark":"Eşleşen ekstreler tutarlı";
+      const statusClass=!outside&&!pending&&Math.abs(delta)<=0.01?"cf-good":"cf-bad";
+      const other=forecastTotal===null?null:round(forecastTotal-linkedModel);
+      const additional=other!==null&&Math.abs(other)>0.01?
+        " · Diğer kart / tahmin: "+signed(other):"";
+      const details='<details class="cf-more-info"><summary>Kart bazında kontrol ('+items.length+')</summary>'+
+        '<div class="cf-scroll"><table class="cf-table cf-compact-table"><thead><tr>'+
+        '<th>Kart / banka</th><th>Banka ekstresi</th><th>Eşleşen plan</th><th>Durum</th>'+
+        '</tr></thead><tbody>'+matched.map(m=>
+          '<tr><td>'+escape(m.st.cardLabel||m.st.bank||"Kart")+'</td>'+
+          '<td>'+money(numeric(m.st.balance))+'</td>'+
+          '<td>'+(m.card?money(m.card.statementTotal):"—")+'</td>'+
+          '<td>'+(m.card?(Math.abs(round(m.card.statementTotal-numeric(m.st.balance)))<=0.01?
+            "Eşleşti":"Tutar farkı"):"Aktarım / eşleştirme bekliyor")+'</td></tr>').join("")+
+        '</tbody></table></div></details>';
+      return '<tr><td><strong>'+escape(dueMonth==="undated"?"Ödeme tarihi eksik":period(dueMonth))+
+        '</strong><small>'+(row?"Gelir/harcama: "+escape(period(row.month)):"Eşleşen plan dönemi yok")+'</small></td>'+
+        '<td><strong>'+money(bankTotal)+'</strong></td>'+
+        '<td>'+(forecastTotal===null?"—":money(forecastTotal))+'</td>'+
+        '<td>'+(ready.length?money(linkedModel):"—")+'<small>'+
+           ready.length+'/'+items.length+' kart eşleşti'+escape(additional)+'</small></td>'+
+        '<td class="'+statusClass+'">'+escape(status)+details+'</td></tr>';
+    }).join("");
+    return '<section class="cf-statement-reconciliation" aria-label="Ekstre ve nakit planı mutabakatı">'+
+      '<h4>Ekstre ↔ Nakit planı mutabakatı</h4>'+
+      '<p class="cf-muted">Ekstreler ödeme ayına; gelir, krediler ve harcamalar ait oldukları aya göre gösterilir. '+
+      'Örneğin Kasım geliri ile Aralık vadeli kart ekstresi aynı nakit tahsis satırındadır. '+
+      'Kart hedefi başka kart tahminlerini de içerebilir: tüm hedef ile banka toplamının farkı tek başına eksik borç değildir. '+
+      'Mutabakat yalnızca aynı ekstreye bağlanan kartlarda yapılır.</p>'+
+      '<div class="cf-forecast-scroll" style="overflow-x:auto"><table class="cf-table cf-compact-table">'+
+      '<thead><tr><th>Ekstre ödeme ayı</th><th>Banka ekstreleri</th>'+
+      '<th>Plan kart hedefi (tüm kartlar)</th><th>Eşleşen kartların plan karşılığı</th>'+
+      '<th>Kontrol / kart detayları</th></tr></thead><tbody>'+lines+'</tbody></table></div></section>';
   }
 
   function chartSvg(){
@@ -221,7 +293,7 @@ export function createCashflowForecastUI({money,monthLabel}){
     }
     syncCharts();
   }
-  function render(rows,plan,extendedRows=rows){
+  function render(rows,plan,extendedRows=rows,statementOverview=null){
     data=computeCashPositionTable(plan,rows);
     futureData=computeCashPositionTable(plan,extendedRows);
     const available=new Set(futureData.map(r=>r.month));
@@ -231,7 +303,8 @@ export function createCashflowForecastUI({money,monthLabel}){
     // KMH actual balance is edited manually under Nakit Planı > KMH.
     // No separate upload banner is shown in the forecast.
     const note="";
-    const helper='<p class="cf-muted"><strong>Ödeme sırası:</strong> Krediler ve nakit giderler → kart asgarileri → varsa Ek Hesap borcunu kapatma → kartlara tüm fazla nakdi aktarma → ancak tüm borçlar ödendiyse birikim. '+
+    const helper='<p class="cf-muted"><strong>Dönem eşleştirmesi:</strong> Her satırın ayı, maaş ve harcamaların ait olduğu aydır; kart ödeme hedefi ile asgari ise bir sonraki ayın banka ödeme vadesine aittir. Örneğin Kasım geliri Aralık kart vadesi için planlanır. Bu tutarlar fiili banka çıkışı değil, gelecek ödeme için nakit tahsis tahminidir.</p>'+ 
+      '<p class="cf-muted"><strong>Ödeme sırası:</strong> Krediler ve nakit giderler → kart asgarileri → varsa Ek Hesap borcunu kapatma → kartlara tüm fazla nakdi aktarma → ancak tüm borçlar ödendiyse birikim. '+
       '<strong>Aylık net = gelir − gerçekleşebilir nakit çıkışı</strong> (kartlara ödenen tutar ve Ek Hesap geri ödemesi dahil). '+
       'Kart tamamen kapanmadan birikim yazılmaz. Ödenemeyen kart borcu, faiz ve vergi tahminiyle sonraki aya devredilir.</p>'+
       (data.some(r=>r.unfundedMandatory>0)?
@@ -248,7 +321,7 @@ export function createCashflowForecastUI({money,monthLabel}){
     const toolbar='<div class="cf-forecast-actions">'+
       '<span class="cf-muted">12 aylık tablo · grafikte ileri tarih aralığı seçilebilir · TL</span>'+
       '<button type="button" class="btn btn-p btn-sm" onclick="cfForecastFullscreen()">⛶ Geniş ekranda aç</button></div>';
-    return note+helper+toolbar+table()+mobileCards()+sourceDetails+chart("dash");
+    return note+helper+statementReconciliation(statementOverview,plan)+toolbar+table()+mobileCards()+sourceDetails+chart("dash");
   }
 
   function open(){
