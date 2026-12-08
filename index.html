@@ -808,11 +808,11 @@ body.cf-forecast-overlay-open{overflow:hidden!important}
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-import { emptyCashFlowPlan, computeCashFlow, advanceMonth, validCashFlowPlan, normalizeCashFlowPlan, addCashFlowCategory, setCategoryActive, setCardActive, addCashFlowEntry, summarizeCashFlowEntries, estimateMonthEndCardStatement, computeCashPositionTable } from "./cashflow-model.js?v=17";
+import { emptyCashFlowPlan, computeCashFlow, advanceMonth, validCashFlowPlan, normalizeCashFlowPlan, addCashFlowCategory, setCategoryActive, setCardActive, addCashFlowEntry, summarizeCashFlowEntries, estimateMonthEndCardStatement, computeCashPositionTable } from "./cashflow-model.js?v=21";
 import { normalizeStatementBundle, mergeStatementInbox, reconcileStatement, statementPlanMonth, suggestStatementInstallments } from "./statement-import.js";
 import { createStatementInboxUI } from "./statement-ui.js";
 import {projectBudgetToCashFlow,budgetSourceConfig} from "./budget-bridge.js";
-import {createCashflowForecastUI} from "./cashflow-forecast-ui.js?v=20";
+import {createCashflowForecastUI} from "./cashflow-forecast-ui.js?v=21";
 import {sourceForForecastColumn,sourceForInstallmentColumn,sourceForOverviewColumn,summarySource} from "./finance-source-map.js?v=20";
 import {buildOverviewData,renderOverviewDashboard} from "./overview-dashboard.js?v=18";
 import {PALETTES,ICON_STYLES,NAV_KEYS,GLYPH_LABELS,NAV_DEFAULT,DEFAULT_COLORS,CUSTOM_THEME_CSS_VARS,
@@ -3908,18 +3908,18 @@ function cfActivityLog(current){
       '<button class="btn btn-danger btn-sm" style="margin-left:8px" onclick="cfDeleteEntry(\''+e.id+'\')">Sil</button></div></div>';
   }).join(''):'<div class="cf-muted">Henüz bu ay işlem kaydı yok.</div>';
 }
-function cfCompactForecast(rows){
-  return cfForecastUI.render(rows,cfPlan,cfFutureRows.length?cfFutureRows:rows);
+function cfCompactForecast(rows,overview){
+  return cfForecastUI.render(rows,cfPlan,cfFutureRows.length?cfFutureRows:rows,overview);
 }
 function cfPriorityDiagnostics(rows){
   const values=computeCashPositionTable(cfPlan,rows);
   return '<p class="cf-muted">Bu rapor, zorunlu ödemeleri karşılar; asgarileri öder, varsa KMH borcunu kapatır, tüm kalan nakdi en yüksek faizli karta yönlendirir. Hiçbir kart borcu veya KMH kalmadıysa birikim oluşur. KMH faiz maliyeti bir sonraki ayın nakit gideridir.</p>'+
     '<div class="cf-scroll"><table class="cf-table cf-compact-table"><thead><tr>'+
-    '<th>Ay</th><th>Ödeme hedefi</th><th>Zorunlu asgari</th>'+
+    '<th>Gelir dönemi / kart vadesi</th><th>Ödeme hedefi</th><th>Zorunlu asgari</th>'+
     '<th>Planlanan kart ödemesi</th><th>KMH geri ödeme</th><th>Devreden kart borcu</th>'+
     '<th>Son KMH borcu</th><th>Birikim</th><th>KMH faiz/vergi (sonraki ay)</th>'+
     '<th>Karşılanamayan zorunlu tutar</th></tr></thead><tbody>'+
-    values.map(r=>'<tr><td>'+cfText(cfMonthLabel(r.month))+'</td>'+
+    values.map(r=>'<tr><td>'+cfText(cfMonthLabel(r.month))+' → '+cfText(cfMonthLabel(r.dueMonth))+'</td>'+
       '<td>'+cfMoney(r.card.statementTotal)+'</td>'+
       '<td>'+cfMoney(r.minimum)+'</td>'+
       '<td>'+cfMoney(r.cardPayments)+'</td>'+
@@ -4105,7 +4105,7 @@ async function renderCashflow(){
     '<div class="cf-kpi-grid">'+
       cfKpi("Bu ayın bütçe geliri",current.income,"Maaş ve ek gelirler aynı ayda")+
       cfKpi("Ev + araba + diğer kredi",current.loanPayments,"TAM tutar · zorunlu")+
-      cfKpi("Bu ayki kart asgari hedefi",selectedBalance.minimum,"Ödeme modeline göre")+
+      cfKpi("Gelecek vade kart asgarisi",selectedBalance.minimum,"Bir sonraki ayın ödeme planı")+
       cfKpi("Ödenmeden devreden kart borcu",selectedBalance.closingCardDebt,"Birikimden önce kapanır")+
     '</div>'+
     '<div class="cf-overview-box">'+cfLoanSummary(current)+'</div>'+
@@ -4120,7 +4120,7 @@ async function renderCashflow(){
     '<div class="card cb cf-section"><div class="cf-section-head"><h3>Önümüzdeki 12 ay</h3>'+
       '<button class="btn btn-ghost btn-sm" onclick="cfSetView(\'plan\')">Nakit planını düzenle</button></div>'+
       '<p class="cf-muted">Öncelik sırası: krediler ve nakit giderleri → kart asgarileri → Ek Hesap geri ödemesi → mümkün olan tüm ek kart ödemeleri → yalnız tüm borçlar kapandıysa birikim. Ödenmeyen kart borcu faiz tahminiyle devreder. Kart ödeme hedefi banka ekstre vadeleriyle farklılaşabilir.</p>'+
-      cfCompactForecast(rows)+'</div>'+
+      cfCompactForecast(rows,overview)+'</div>'+
     '<div class="cf-compact-callout">Planlanan kart ödemesi: <strong>'+cfMoney(selectedBalance.cardPayments)+
       '</strong> · Ödenmemiş kart borcu: <strong>'+cfMoney(selectedBalance.closingCardDebt)+
       '</strong> · Ek Hesap: <strong>'+cfMoney(selectedBalance.closingOverdraft)+
@@ -4163,7 +4163,7 @@ async function renderCashflow(){
         cfText(r.month)+'</option>').join('')+'</select>'+
       '<div class="cf-kpi-grid cf-kpi-grid-3">'+
         cfKpi("Kredi taksitleri – TAM",current.loanPayments,"Ev + araba + diğer")+
-        cfKpi("Bu ayki kart asgarisi",selectedBalance.minimum,"Önce zorunlu")+
+        cfKpi("Gelecek vade kart asgarisi",selectedBalance.minimum,"Önce zorunlu")+
         cfKpi("Ay sonu tahmini Ek Hesap",selectedBalance.closingOverdraft,"Zorunlu açık için kullanılır")+
       '</div>'+
       cfLoanSummary(current)+
@@ -4220,8 +4220,8 @@ async function renderCashflow(){
      cfView==="installments"?installmentView:planView;
 
   root.innerHTML='<div class="fade cf-dashboard">'+
-    '<div class="cf-dashboard-header"><div><h2>💳 Bütçe & Nakit Akışı <span class="cf-build-marker">v20 · Taksit ve veri kaynağı</span></h2>'+
-    '<p class="cf-muted">Kasım 2026 ve sonrası için ödeme ayına göre nakit akışı. Eski kayıtlar korunur.</p></div>'+
+    '<div class="cf-dashboard-header"><div><h2>💳 Bütçe & Nakit Akışı <span class="cf-build-marker">v21 · Ekstre dönemi mutabakatı</span></h2>'+
+    '<p class="cf-muted">Maaş ve harcamalar ait oldukları ayda, kart ekstreleri sonraki ödeme vadesinde değerlendirilir. Eski kayıtlar korunur.</p></div>'+
     '<div class="cf-header-status">'+(cfDirty?'<span class="cf-tag cf-tag-warning">Kaydedilmemiş değişiklikler</span>':
       '<span class="cf-tag cf-tag-success">Plan görüntüleniyor</span>')+'</div></div>'+
     nav+budgetWarning+body+
