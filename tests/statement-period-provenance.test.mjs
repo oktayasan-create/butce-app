@@ -109,6 +109,6 @@ test("Read-only UI navigates to sources, puts minimum after target, and removes 
  assert.doesNotMatch(index,/Mevcut Durum Excel dosyasından/);
  assert.match(forecast,/<th>Kart ödeme hedefi<\/th><th>Gelecek ay asgari<\/th>/);
  assert.match(forecast,/cf-chart-range/);
- assert.match(read("sw.js"),/butceapp-shell-v20/);
+ assert.match(read("sw.js"),/butceapp-shell-v21/);
  assert.match(read("sw.js"),/finance-source-map\.js\?v=20/);
 });

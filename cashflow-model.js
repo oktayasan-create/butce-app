@@ -609,7 +609,9 @@ export function computeCashPositionTable(plan, rows) {
       let statementTotal = r2(carryover + purchases + nextInstallments);
       // Real, bank-confirmed bills take precedence. They are statements,
       // not another expense to add on top of existing purchases.
-      const verified = item.verified && (index === 0 || statementTotal > 0);
+      // A finalized bank bill is authoritative even if the projected balance is zero.
+      // Forecast uncertainty cannot hide a later imported statement.
+      const verified = item.verified;
       if (verified) statementTotal = positive(item.statementTotal);
       const adjustment = r2(statementTotal - carryover - purchases - nextInstallments);
       const dueOverride = plan.months?.[source.dueMonth]?.minOverrides?.[item.id];
