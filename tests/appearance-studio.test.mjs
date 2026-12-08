@@ -76,7 +76,7 @@ test("Studio has visible color pickers, custom icon selectors and installed-app 
  assert.match(html,/Kasım taksitleri, dönem aralığı ve veri kaynakları/);
  assert.match(read("sw.js"),/butceapp-shell-v21/);
  assert.match(read("sw.js"),/appearance-config\.js\?v=19/);
- assert.equal(JSON.parse(read("manifest.json")).start_url,"./?app=v20");
+ assert.equal(JSON.parse(read("manifest.json")).start_url,"./?app=v21");
 });
 
 test("financial calculations, balances, Firebase document writes are not changed",()=>{
