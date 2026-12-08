@@ -98,6 +98,6 @@ test("overview-first navigation, combined tabs and theme controls are wired",()=
   assert.match(html,/window\.planningSwitch=function/);
   assert.match(html,/window\.renderOverview=function/);
   assert.match(html,/liquid-glass\.css\?v=20/);
-  assert.match(file("sw.js"),/butceapp-shell-v20/);
+  assert.match(file("sw.js"),/butceapp-shell-v21/);
   assert.match(file("sw.js"),/overview-dashboard\.js\?v=18/);
 });
