@@ -10,6 +10,8 @@ const model=await import("data:text/javascript;charset=utf-8,"+
   encodeURIComponent(fs.readFileSync("cashflow-model.js","utf8")));
 const p=model.emptyCashFlowPlan();
 p.startMonth="2026-11";p.openingCash=40000;p.autoExtra=false;
+// Fixed-period fixture: recurring expenses must not drift with system date.
+p.recurringExpenses.forEach(rule=>{rule.startMonth="2026-11";});
 p.cards=[
   {id:"g",name:"Garanti",openingDebt:10000,minPct:40,interestPct:4.25,interestMode:"auto",active:true},
   {id:"e",name:"Enpara - Damla",openingDebt:1500,minPct:20,interestPct:3.75,interestMode:"auto",active:true}
